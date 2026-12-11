@@ -14,10 +14,11 @@ out of ~/Library/Application Support/fpl-price-log/ — macOS blocks background
 jobs from reading ~/Desktop. Source of truth: tools/log_prices.py in the repo;
 install/refresh with tools/install_price_logger.sh.
 
-Schedule (launchd, :05/:20/:35/:50): global.csv every run; the per-player
-snapshot hourly at :05, and every run in the dense windows: the last 30 h before
-a deadline (the rush), the first 12 h after one (the post-gameweek wave), and the
-:50 run before each 00:00 UTC price change (last state before the change).
+Schedule (:05/:20/:35/:50): global.csv every run; the per-player snapshot every
+run in the dense windows - the last 30 h before a deadline (the rush), the first
+12 h after one, and the run before each 00:00 UTC price change (last state before
+the change); hourly within 72 h of a deadline or in short midweek gaps; twice a
+day in the quiet middle of a week-long gap.
 Price rule seen in the log: a price moves at 00:00 UTC iff |pct| >= 100.
 
 Runs in two places: this Mac (launchd, tools/install_price_logger.sh) and GitHub
@@ -88,16 +89,22 @@ def main():
            [[ts, nxt["id"], nxt["deadline_time"], round((dl - now).total_seconds() / 3600, 2),
              round(since, 2) if since != "" else "", tin, tout, b.get("total_players")]])
     h_to = (dl - now).total_seconds() / 3600
+    gap = (dl - max(past)).total_seconds() / 3600 if past else 0     # hours between the two deadlines
     dense = (h_to <= 30) or (since != "" and since <= 12) or (now.hour == 23 and now.minute >= 45)
-    # Hourly otherwise: snapshot if the last one is >= 50 min old (robust to late
-    # runs - GitHub's scheduler can be 5-15 min late, so no fixed-minute test).
+    # Otherwise snapshot by the age of the last one (robust to late runs - GitHub's
+    # scheduler can be 5-15 min late, so no fixed-minute test): hourly in the 72 h
+    # before a deadline and in short (midweek) gaps; twice a day in the quiet middle
+    # of a week-long gap (user, 2026-12-11: Tue-Thu see little activity) - the
+    # pre-midnight run plus one ~11 h later.
+    quiet = gap >= 144 and h_to > 72
+    min_age = 11 * 3600 if quiet else 50 * 60
     marker = os.path.join(OUT_DIR, "last_snapshot.txt")
     try:
         last = iso(open(marker).read().strip())
     except Exception:
         last = None
-    if not dense and last is not None and (now - last).total_seconds() < 50 * 60:
-        print(f"{ts} global only ({round(h_to, 1)}h to deadline)")
+    if not dense and last is not None and (now - last).total_seconds() < min_age:
+        print(f"{ts} global only ({round(h_to, 1)}h to deadline{', quiet' if quiet else ''})")
         return 0
     rows = []
     for e in els:

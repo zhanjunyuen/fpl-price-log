@@ -6,6 +6,8 @@ transfers in/out this gameweek, ownership) taken by GitHub Actions every 15 minu
 
 - `data/global.csv` - one row per run: hours to/since deadline, total transfers this gameweek.
 - `data/gw{N}/{timestamp}.csv.gz` - one row per player: every run in the 30 h before a
-  deadline, the 12 h after one and just before the 00:00 UTC price change; hourly otherwise.
+  deadline, the 12 h after one and just before the 00:00 UTC price change; hourly within
+  72 h of a deadline (and in short midweek gaps); twice a day in the quiet middle of a
+  week-long gap.
 
 Observed rule: a price moves at 00:00 UTC iff |price_change_percent| >= 100.
