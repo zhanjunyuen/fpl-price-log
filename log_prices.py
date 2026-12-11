@@ -17,8 +17,9 @@ install/refresh with tools/install_price_logger.sh.
 Schedule (:05/:20/:35/:50): global.csv every run; the per-player snapshot every
 run in the dense windows - the last 30 h before a deadline (the rush), the first
 12 h after one, and the run before each 00:00 UTC price change (last state before
-the change); hourly within 72 h of a deadline or in short midweek gaps; twice a
-day in the quiet middle of a week-long gap.
+the change); hourly within 72 h of a deadline, until the gameweek's last match
+has finished, and in short midweek gaps; twice a day in the quiet middle of a
+week-long gap (gameweek finished and the next deadline > 72 h away).
 Price rule seen in the log: a price moves at 00:00 UTC iff |pct| >= 100.
 
 Runs in two places: this Mac (launchd, tools/install_price_logger.sh) and GitHub
@@ -93,10 +94,14 @@ def main():
     dense = (h_to <= 30) or (since != "" and since <= 12) or (now.hour == 23 and now.minute >= 45)
     # Otherwise snapshot by the age of the last one (robust to late runs - GitHub's
     # scheduler can be 5-15 min late, so no fixed-minute test): hourly in the 72 h
-    # before a deadline and in short (midweek) gaps; twice a day in the quiet middle
-    # of a week-long gap (user, 2026-12-11: Tue-Thu see little activity) - the
-    # pre-midnight run plus one ~11 h later.
-    quiet = gap >= 144 and h_to > 72
+    # before a deadline, while the current gameweek's matches are still on, and in
+    # short (midweek) gaps; twice a day in the quiet middle of a week-long gap (user,
+    # 2026-12-11: Tue-Thu see little activity) - pre-midnight run plus one ~11 h later.
+    # ...and only once the gameweek just started has FINISHED: after a Fri/Sat
+    # deadline transfers stay active until its last match (usually Monday) - user.
+    cur = next((e for e in events if e.get("is_current")), None)
+    gw_live = bool(cur) and not cur.get("finished")
+    quiet = gap >= 144 and h_to > 72 and not gw_live
     min_age = 11 * 3600 if quiet else 50 * 60
     marker = os.path.join(OUT_DIR, "last_snapshot.txt")
     try:
