@@ -32,6 +32,8 @@ Writes, under OUT_DIR (default: the folder this script lives in, /data):
   gw{N}.csv             one row per player per hour for the gameweek N being
                         transferred into: ts, id, cost, pct, rate, in_ev, out_ev,
                         sel, locked, proj0, proj1, proj2
+  flags.csv             every run, players whose flag changed: ts, id, status,
+                        chance, news_added, news (first run = everyone)
 """
 import csv, datetime, json, os, sys, urllib.request
 
@@ -68,6 +70,30 @@ def append(path, header, rows):
         w.writerows(rows)
 
 
+def log_flags(els, ts):
+    """flags.csv: one row per player whose availability flag (status, chance next round)
+    changed since the last run, every run (15 min). FPL rescales a player's price
+    progress when his flag changes (doubtful x0.54, injured x0.36, cleared back to x1;
+    seen 18 Dec 15:00), so the change times are needed to measure it. The first run
+    writes everyone as the baseline. State in flags_last.json."""
+    state_p = os.path.join(OUT_DIR, "flags_last.json")
+    try:
+        last = json.load(open(state_p))
+    except Exception:
+        last = {}
+    cur, rows = {}, []
+    for e in els:
+        st = [e.get("status") or "", e.get("chance_of_playing_next_round")]
+        cur[str(e["id"])] = st
+        if last.get(str(e["id"])) != st:
+            rows.append([ts, e["id"], st[0], "" if st[1] is None else st[1], e.get("news_added") or "",
+                         (e.get("news") or "")[:80]])
+    if rows:
+        append(os.path.join(OUT_DIR, "flags.csv"), ["ts", "id", "status", "chance", "news_added", "news"], rows)
+    with open(state_p, "w") as fh:
+        json.dump(cur, fh)
+
+
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
     b = fetch()
@@ -89,6 +115,7 @@ def main():
             "total_in_event", "total_out_event", "total_players"],
            [[ts, nxt["id"], nxt["deadline_time"], round((dl - now).total_seconds() / 3600, 2),
              round(since, 2) if since != "" else "", tin, tout, b.get("total_players")]])
+    log_flags(els, ts)
     h_to = (dl - now).total_seconds() / 3600
     gap = (dl - max(past)).total_seconds() / 3600 if past else 0     # hours between the two deadlines
     dense = (h_to <= 30) or (since != "" and since <= 12) or (now.hour == 23 and now.minute >= 45)
